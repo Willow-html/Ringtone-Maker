@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>極簡音檔剪輯器</title>
+<link rel="apple-touch-icon" href="icon.png" />
+<link rel="icon" type="image/png" href="icon.png" />
+<!-- 供 MP3 匯出使用的輕量前端編碼庫 -->
+<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+<style>
+  :root {
+    --bg: #121214;
+    --card: #1c1c1f;
+    --border: #2e2e33;
+    --text: #f0f0f2;
+    --muted: #98989f;
+    --accent: #4f9cf9;
+    --danger: #e5534b;
+    --ok: #3fb950;
+    --warn: #d29922;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    line-height: 1.5;
+  }
+
+  .container {
+    max-width: 960px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+  .badge {
+    font-size: 0.78rem;
+    color: var(--muted);
+    background: var(--card);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+
+  .upload-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .file-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--accent);
+    color: #0b1118;
+    font-weight: 600;
+    padding: 9px 16px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.92rem;
+    border: none;
+  }
+  input[type="file"] { display: none; }
+  .file-info {
+    font-size: 0.88rem;
+    color: var(--muted);
+    word-break: break-all;
+  }
+
+  .wave-wrap {
+    position: relative;
+    width: 100%;
+    height: 170px;
+    background: #0d0d0f;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    cursor: crosshair;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .wave-hint {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 0.92rem;
+    pointer-events: none;
+  }
+
+  .time-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-top: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  button, select {
+    background: #27272c;
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 0.88rem;
+  }
+  button { cursor: pointer; transition: background 0.15s; }
+  button:hover:not(:disabled) { background: #323238; }
+  button:disabled, select:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary {
+    background: var(--accent);
+    color: #0b1118;
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  button.danger {
+    background: rgba(229, 83, 75, 0.16);
+    color: #ff8c85;
+    border-color: rgba(229, 83, 75, 0.4);
+  }
+  button.success {
+    background: rgba(63, 185, 80, 0.18);
+    color: #7ee787;
+    border-color: rgba(63, 185, 80, 0.45);
+    font-weight: 600;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .field label {
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  .field input[type="number"] {
+    background: #121214;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .field input[type="range"] {
+    accent-color: var(--accent);
+    width: 100%;
+  }
+
+  .export-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .status {
+    font-size: 0.85rem;
+    color: var(--muted);
+    min-height: 1.2em;
+    margin-top: 8px;
+  }
+  .status.ok { color: #7ee787; }
+  .status.warn { color: #e3b341; }
+  .status.err { color: #ff8c85; }
+
+  .tip {
+    font-size: 0.8rem;
+    color: var(--muted);
+    background: #151518;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-top: 10px;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>極簡音檔剪輯器</h1>
+    <span class="badge">純本地處理・支援 iPhone 鈴聲格式</span>
+  </header>
+
+  <div class="card">
+    <div class="upload-row">
+      <label class="file-btn" for="fileInput">選擇音檔</label>
+      <input type="file" id="fileInput" accept="audio/*">
+      <span class="file-info" id="fileInfo">尚未載入音檔（支援 MP3 / WAV / M4A / OGG 等）</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="wave-wrap" id="waveWrap">
+      <canvas id="waveCanvas"></canvas>
+      <div class="wave-hint" id="waveHint">請先匯入音檔，之後可直接在波形上拖曳選取範圍</div>
+    </div>
+    <div class="time-bar">
+      <span id="curTimeLabel">播放位置：00:00.00</span>
+      <span id="selLabel">選取範圍：00:00.00 – 00:00.00（0.00 秒）</span>
+      <span id="durLabel">總長度：00:00.00</span>
+    </div>
+
+    <div class="controls">
+      <button id="playSelBtn" class="primary" disabled>▶ 播放選取</button>
+      <button id="playAllBtn" disabled>▶ 播放全部</button>
+      <button id="stopBtn" disabled>■ 停止</button>
+      <button id="resetSelBtn" disabled>全選</button>
+      <button id="ringtone30Btn" disabled>⚡ 選前 30 秒（鈴聲用）</button>
+      <button id="undoBtn" disabled>↩ 復原上一步</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="grid">
+      <div class="field">
+        <label for="startInput">起點（秒）</label>
+        <input type="number" id="startInput" min="0" step="0.01" value="0" disabled>
+      </div>
+      <div class="field">
+        <label for="endInput">終點（秒）</label>
+        <input type="number" id="endInput" min="0" step="0.01" value="0" disabled>
+      </div>
+      <div class="field">
+        <label for="fadeInInput">淡入 Fade In（秒）</label>
+        <input type="number" id="fadeInInput" min="0" step="0.1" value="0" disabled>
+      </div>
+      <div class="field">
+        <label for="fadeOutInput">淡出 Fade Out（秒）</label>
+        <input type="number" id="fadeOutInput" min="0" step="0.1" value="0" disabled>
+      </div>
+      <div class="field">
+        <label for="gainRange">音量增益：<span id="gainVal">100%</span></label>
+        <input type="range" id="gainRange" min="0" max="200" value="100" disabled>
+      </div>
+    </div>
+
+    <div class="controls" style="margin-top: 16px;">
+      <button id="trimBtn" disabled>✂ 保留選取範圍</button>
+      <button id="cutBtn" class="danger" disabled>⌫ 刪除選取範圍</button>
+    </div>
+
+    <div class="export-bar">
+      <label for="formatSelect" style="font-size:0.88rem; color:var(--muted);">匯出格式：</label>
+      <select id="formatSelect" disabled>
+        <option value="wav">WAV（無損・GarageBand 轉鈴聲最穩）</option>
+        <option value="mp3">MP3（體積小・通用）</option>
+        <option value="m4r">M4R（iPhone 鈴聲格式，自動檢查 40 秒）</option>
+      </select>
+      <button id="exportBtn" class="success" disabled>⬇ 匯出音檔</button>
+    </div>
+
+    <div class="status" id="status"></div>
+
+    <div class="tip">
+      <strong>iPhone 設定鈴聲小提示：</strong><br>
+      1. <strong>M4R</strong>：iPhone 鈴聲長度需在 <strong>40 秒以內</strong>（建議 30 秒），匯出 M4R 時會優先使用瀏覽器原生 AAC 編碼；若你的瀏覽器不支援直接輸出 AAC，會改用 WAV 並提示你。<br>
+      2. <strong>免電腦直接設鈴聲</strong>：匯出 <strong>WAV</strong> 或 <strong>MP3</strong> 存到「檔案 App」後，用 iPhone 內建的 <strong>GarageBand（庫樂隊）</strong> 匯入，長按專案 → 分享 → <strong>鈴聲</strong> 即可完成！
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const fileInput = document.getElementById('fileInput');
+  const fileInfo = document.getElementById('fileInfo');
+  const waveWrap = document.getElementById('waveWrap');
+  const waveCanvas = document.getElementById('waveCanvas');
+  const waveHint = document.getElementById('waveHint');
+  const ctx2d = waveCanvas.getContext('2d');
+
+  const curTimeLabel = document.getElementById('curTimeLabel');
+  const selLabel = document.getElementById('selLabel');
+  const durLabel = document.getElementById('durLabel');
+
+  const playSelBtn = document.getElementById('playSelBtn');
+  const playAllBtn = document.getElementById('playAllBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const resetSelBtn = document.getElementById('resetSelBtn');
+  const ringtone30Btn = document.getElementById('ringtone30Btn');
+  const undoBtn = document.getElementById('undoBtn');
+
+  const startInput = document.getElementById('startInput');
+  const endInput = document.getElementById('endInput');
+  const fadeInInput = document.getElementById('fadeInInput');
+  const fadeOutInput = document.getElementById('fadeOutInput');
+  const gainRange = document.getElementById('gainRange');
+  const gainVal = document.getElementById('gainVal');
+
+  const trimBtn = document.getElementById('trimBtn');
+  const cutBtn = document.getElementById('cutBtn');
+  const formatSelect = document.getElementById('formatSelect');
+  const exportBtn = document.getElementById('exportBtn');
+  const statusEl = document.getElementById('status');
+
+  let audioCtx = null;
+  let audioBuffer = null;
+  let historyStack = [];
+  let sourceName = 'audio';
+
+  let selStart = 0;
+  let selEnd = 0;
+  let isDragging = false;
+  let dragAnchor = 0;
+
+  let activeSource = null;
+  let playStartAt = 0;
+  let playOffset = 0;
+  let playEndAt = 0;
+  let rafId = null;
+  let peaks = [];
+
+  function ensureAudioCtx() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function setStatus(msg, type = '') {
+    statusEl.textContent = msg;
+    statusEl.className = 'status' + (type ? ' ' + type : '');
+  }
+
+  function fmtTime(sec) {
+    if (!Number.isFinite(sec) || sec < 0) sec = 0;
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    const cs = Math.floor((sec - Math.floor(sec)) * 100);
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+  }
+
+  function setControlsEnabled(enabled) {
+    [
+      playSelBtn, playAllBtn, stopBtn, resetSelBtn, ringtone30Btn,
+      startInput, endInput, fadeInInput, fadeOutInput, gainRange,
+      trimBtn, cutBtn, formatSelect, exportBtn
+    ].forEach(el => el.disabled = !enabled);
+    undoBtn.disabled = historyStack.length === 0;
+  }
+
+  function computePeaks(buffer, width) {
+    const numSamples = Math.max(1, Math.floor(width));
+    const step = Math.ceil(buffer.length / numSamples);
+    const chanCount = buffer.numberOfChannels;
+    const result = new Float32Array(numSamples);
+
+    for (let i = 0; i < numSamples; i++) {
+      let max = 0;
+      const start = i * step;
+      const end = Math.min(start + step, buffer.length);
+      for (let c = 0; c < chanCount; c++) {
+        const data = buffer.getChannelData(c);
+        for (let j = start; j < end; j++) {
+          const v = Math.abs(data[j]);
+          if (v > max) max = v;
+        }
+      }
+      result[i] = max;
+    }
+    return result;
+  }
+
+  function resizeCanvas() {
+    const rect = waveWrap.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    waveCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    waveCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (audioBuffer) {
+      peaks = computePeaks(audioBuffer, rect.width);
+      drawWave();
+    }
+  }
+
+  function drawWave(playheadSec = null) {
+    const rect = waveWrap.getBoundingClientRect();
+    const w = rect.width;
+    const h = rect.height;
+    ctx2d.clearRect(0, 0, w, h);
+    if (!audioBuffer || peaks.length === 0) return;
+
+    const dur = audioBuffer.duration;
+    const sx = (selStart / dur) * w;
+    const ex = (selEnd / dur) * w;
+
+    ctx2d.fillStyle = 'rgba(79, 156, 249, 0.18)';
+    ctx2d.fillRect(sx, 0, Math.max(1, ex - sx), h);
+
+    const mid = h / 2;
+    const amp = h * 0.44;
+    for (let x = 0; x < peaks.length; x++) {
+      const inSel = x >= sx && x <= ex;
+      ctx2d.fillStyle = inSel ? '#4f9cf9' : '#585862';
+      const barH = Math.max(2, peaks[x] * amp * 2);
+      ctx2d.fillRect(x, mid - barH / 2, 1, barH);
+    }
+
+    ctx2d.fillStyle = '#9ec5fe';
+    ctx2d.fillRect(sx, 0, 2, h);
+    ctx2d.fillRect(Math.max(0, ex - 2), 0, 2, h);
+
+    if (playheadSec !== null && playheadSec >= 0 && playheadSec <= dur) {
+      const px = (playheadSec / dur) * w;
+      ctx2d.fillStyle = '#ffffff';
+      ctx2d.fillRect(px, 0, 2, h);
+    }
+  }
+
+  function syncLabels() {
+    if (!audioBuffer) return;
+    startInput.value = selStart.toFixed(2);
+    endInput.value = selEnd.toFixed(2);
+    selLabel.textContent = `選取範圍：${fmtTime(selStart)} – ${fmtTime(selEnd)}（${(selEnd - selStart).toFixed(2)} 秒）`;
+    durLabel.textContent = `總長度：${fmtTime(audioBuffer.duration)}`;
+  }
+
+  function stopPlayback() {
+    if (activeSource) {
+      try { activeSource.stop(); } catch (_) {}
+      activeSource.disconnect();
+      activeSource = null;
+    }
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    drawWave(null);
+  }
+
+  function playRange(startSec, endSec) {
+    if (!audioBuffer) return;
+    ensureAudioCtx();
+    stopPlayback();
+
+    const s = Math.max(0, Math.min(startSec, audioBuffer.duration));
+    const e = Math.max(s, Math.min(endSec, audioBuffer.duration));
+    const len = e - s;
+    if (len <= 0.01) return;
+
+    const src = audioCtx.createBufferSource();
+    src.buffer = audioBuffer;
+
+    const gainNode = audioCtx.createGain();
+    const gain = Number(gainRange.value) / 100;
+    const now = audioCtx.currentTime;
+    const fadeIn = Math.min(Number(fadeInInput.value) || 0, len / 2);
+    const fadeOut = Math.min(Number(fadeOutInput.value) || 0, len / 2);
+
+    if (fadeIn > 0) {
+      gainNode.gain.setValueAtTime(0.0001, now);
+      gainNode.gain.linearRampToValueAtTime(gain, now + fadeIn);
+    } else {
+      gainNode.gain.setValueAtTime(gain, now);
+    }
+    if (fadeOut > 0) {
+      gainNode.gain.setValueAtTime(gain, now + len - fadeOut);
+      gainNode.gain.linearRampToValueAtTime(0.0001, now + len);
+    }
+
+    src.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+    src.start(now, s, len);
+
+    activeSource = src;
+    playStartAt = now;
+    playOffset = s;
+    playEndAt = e;
+
+    src.onended = () => {
+      if (activeSource === src) {
+        activeSource = null;
+        if (rafId) cancelAnimationFrame(rafId);
+        drawWave(null);
+      }
+    };
+
+    const tick = () => {
+      if (!activeSource) return;
+      const cur = playOffset + (audioCtx.currentTime - playStartAt);
+      curTimeLabel.textContent = `播放位置：${fmtTime(cur)}`;
+      drawWave(cur);
+      if (cur < playEndAt) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    tick();
+  }
+
+  function cloneBufferWithCut(buffer, startSec, endSec, removeRange = false) {
+    const sr = buffer.sampleRate;
+    const ch = buffer.numberOfChannels;
+    const sIdx = Math.max(0, Math.floor(startSec * sr));
+    const eIdx = Math.min(buffer.length, Math.floor(endSec * sr));
+
+    const outLen = removeRange ? buffer.length - (eIdx - sIdx) : (eIdx - sIdx);
+    if (outLen <= 0) return null;
+
+    const out = audioCtx.createBuffer(ch, outLen, sr);
+    for (let c = 0; c < ch; c++) {
+      const srcData = buffer.getChannelData(c);
+      const dstData = out.getChannelData(c);
+      if (removeRange) {
+        dstData.set(srcData.subarray(0, sIdx), 0);
+        dstData.set(srcData.subarray(eIdx), sIdx);
+      } else {
+        dstData.set(srcData.subarray(sIdx, eIdx), 0);
+      }
+    }
+    return out;
+  }
+
+  function applyGainAndFadeToBuffer(buffer) {
+    const sr = buffer.sampleRate;
+    const ch = buffer.numberOfChannels;
+    const out = audioCtx.createBuffer(ch, buffer.length, sr);
+    const gain = Number(gainRange.value) / 100;
+    const fadeInSamples = Math.min(Math.floor((Number(fadeInInput.value) || 0) * sr), Math.floor(buffer.length / 2));
+    const fadeOutSamples = Math.min(Math.floor((Number(fadeOutInput.value) || 0) * sr), Math.floor(buffer.length / 2));
+
+    for (let c = 0; c < ch; c++) {
+      const src = buffer.getChannelData(c);
+      const dst = out.getChannelData(c);
+      for (let i = 0; i < buffer.length; i++) {
+        let g = gain;
+        if (fadeInSamples > 0 && i < fadeInSamples) g *= i / fadeInSamples;
+        if (fadeOutSamples > 0 && i >= buffer.length - fadeOutSamples) g *= (buffer.length - i) / fadeOutSamples;
+        dst[i] = Math.max(-1, Math.min(1, src[i] * g));
+      }
+    }
+    return out;
+  }
+
+  function encodeWAV(buffer) {
+    const numChannels = buffer.numberOfChannels;
+    const sampleRate = buffer.sampleRate;
+    const bitDepth = 16;
+    const dataSize = buffer.length * numChannels * (bitDepth / 8);
+    const ab = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(ab);
+
+    const writeStr = (off, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+    };
+
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * numChannels * (bitDepth / 8), true);
+    view.setUint16(32, numChannels * (bitDepth / 8), true);
+    view.setUint16(34, bitDepth, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+
+    const chs = [];
+    for (let c = 0; c < numChannels; c++) chs.push(buffer.getChannelData(c));
+
+    let off = 44;
+    for (let i = 0; i < buffer.length; i++) {
+      for (let c = 0; c < numChannels; c++) {
+        let s = Math.max(-1, Math.min(1, chs[c][i]));
+        view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        off += 2;
+      }
+    }
+    return new Blob([ab], { type: 'audio/wav' });
+  }
+
+  function encodeMP3(buffer) {
+    if (typeof lamejs === 'undefined') {
+      throw new Error('找不到 lamejs（請確認網路連線，或改選 WAV 匯出）');
+    }
+    const ch = buffer.numberOfChannels >= 2 ? 2 : 1;
+    const sr = buffer.sampleRate;
+    const encoder = new lamejs.Mp3Encoder(ch, sr, 192);
+    const mp3Data = [];
+
+    const toInt16 = (f32) => {
+      const i16 = new Int16Array(f32.length);
+      for (let i = 0; i < f32.length; i++) {
+        const s = Math.max(-1, Math.min(1, f32[i]));
+        i16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+      }
+      return i16;
+    };
+
+    const left = toInt16(buffer.getChannelData(0));
+    const right = ch === 2 ? toInt16(buffer.getChannelData(1)) : null;
+    const block = 1152;
+
+    for (let i = 0; i < left.length; i += block) {
+      const lChunk = left.subarray(i, i + block);
+      const buf = ch === 2
+        ? encoder.encodeBuffer(lChunk, right.subarray(i, i + block))
+        : encoder.encodeBuffer(lChunk);
+      if (buf.length > 0) mp3Data.push(buf);
+    }
+    const end = encoder.flush();
+    if (end.length > 0) mp3Data.push(end);
+
+    return new Blob(mp3Data, { type: 'audio/mpeg' });
+  }
+
+  async function encodeM4RIfSupported(buffer) {
+    const candidates = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4'];
+    const mimeType = candidates.find(m => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m));
+    if (!mimeType) return null;
+
+    return new Promise((resolve, reject) => {
+      const tempCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const dest = tempCtx.createMediaStreamDestination();
+      const src = tempCtx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(dest);
+
+      const recorder = new MediaRecorder(dest.stream, { mimeType, audioBitsPerSecond: 192000 });
+      const chunks = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+      recorder.onstop = () => {
+        tempCtx.close();
+        resolve(new Blob(chunks, { type: 'audio/x-m4r' }));
+      };
+      recorder.onerror = (e) => {
+        tempCtx.close();
+        reject(e);
+      };
+
+      recorder.start();
+      src.start(0);
+      src.onended = () => {
+        setTimeout(() => recorder.stop(), 120);
+      };
+    });
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  // 事件綁定
+  fileInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    stopPlayback();
+    ensureAudioCtx();
+    setStatus('正在解碼音檔，請稍候…');
+    try {
+      const arrayBuf = await file.arrayBuffer();
+      audioBuffer = await audioCtx.decodeAudioData(arrayBuf);
+      sourceName = file.name.replace(/\.[^.]+$/, '') || 'audio';
+      historyStack = [];
+      selStart = 0;
+      selEnd = audioBuffer.duration;
+      waveHint.style.display = 'none';
+      fileInfo.textContent = `${file.name}（${audioBuffer.sampleRate} Hz, ${audioBuffer.numberOfChannels} 聲道）`;
+      setControlsEnabled(true);
+      resizeCanvas();
+      syncLabels();
+      setStatus('音檔載入完成！可直接拖曳波形選取區間。', 'ok');
+    } catch (err) {
+      setStatus('解碼失敗，請確認檔案格式是否為瀏覽器支援的音檔。', 'err');
+    }
+  });
+
+  function getSecFromPointer(e) {
+    const rect = waveWrap.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    return ratio * audioBuffer.duration;
+  }
+
+  waveWrap.addEventListener('pointerdown', (e) => {
+    if (!audioBuffer) return;
+    isDragging = true;
+    waveWrap.setPointerCapture(e.pointerId);
+    const t = getSecFromPointer(e);
+    dragAnchor = t;
+    selStart = t;
+    selEnd = t;
+    syncLabels();
+    drawWave();
+  });
+
+  waveWrap.addEventListener('pointermove', (e) => {
+    if (!isDragging || !audioBuffer) return;
+    const t = getSecFromPointer(e);
+    selStart = Math.min(dragAnchor, t);
+    selEnd = Math.max(dragAnchor, t);
+    syncLabels();
+    drawWave();
+  });
+
+  waveWrap.addEventListener('pointerup', () => {
+    if (!isDragging) return;
+    isDragging = false;
+    if (selEnd - selStart < 0.05 && audioBuffer) {
+      selStart = dragAnchor;
+      selEnd = audioBuffer.duration;
+      syncLabels();
+      drawWave();
+    }
+  });
+
+  startInput.addEventListener('change', () => {
+    if (!audioBuffer) return;
+    let v = Math.max(0, Math.min(Number(startInput.value) || 0, audioBuffer.duration));
+    if (v > selEnd) selEnd = audioBuffer.duration;
+    selStart = v;
+    syncLabels();
+    drawWave();
+  });
+  endInput.addEventListener('change', () => {
+    if (!audioBuffer) return;
+    selEnd = Math.max(selStart, Math.min(Number(endInput.value) || 0, audioBuffer.duration));
+    syncLabels();
+    drawWave();
+  });
+
+  gainRange.addEventListener('input', () => {
+    gainVal.textContent = `${gainRange.value}%`;
+  });
+
+  playSelBtn.addEventListener('click', () => playRange(selStart, selEnd));
+  playAllBtn.addEventListener('click', () => audioBuffer && playRange(0, audioBuffer.duration));
+  stopBtn.addEventListener('click', stopPlayback);
+
+  resetSelBtn.addEventListener('click', () => {
+    if (!audioBuffer) return;
+    selStart = 0;
+    selEnd = audioBuffer.duration;
+    syncLabels();
+    drawWave();
+  });
+
+  ringtone30Btn.addEventListener('click', () => {
+    if (!audioBuffer) return;
+    selStart = 0;
+    selEnd = Math.min(30, audioBuffer.duration);
+    syncLabels();
+    drawWave();
+    setStatus('已幫你選取前 30 秒，適合用作 iPhone 鈴聲！', 'ok');
+  });
+
+  undoBtn.addEventListener('click', () => {
+    if (historyStack.length === 0) return;
+    stopPlayback();
+    audioBuffer = historyStack.pop();
+    selStart = 0;
+    selEnd = audioBuffer.duration;
+    resizeCanvas();
+    syncLabels();
+    setControlsEnabled(true);
+    setStatus('已復原到上一步。', 'ok');
+  });
+
+  trimBtn.addEventListener('click', () => {
+    if (!audioBuffer || selEnd - selStart < 0.05) {
+      setStatus('選取範圍太短，無法裁切。', 'err');
+      return;
+    }
+    stopPlayback();
+    const next = cloneBufferWithCut(audioBuffer, selStart, selEnd, false);
+    if (!next) return;
+    historyStack.push(audioBuffer);
+    audioBuffer = next;
+    selStart = 0;
+    selEnd = audioBuffer.duration;
+    resizeCanvas();
+    syncLabels();
+    setControlsEnabled(true);
+    setStatus(`已保留選取範圍（新長度：${audioBuffer.duration.toFixed(2)} 秒）。`, 'ok');
+  });
+
+  cutBtn.addEventListener('click', () => {
+    if (!audioBuffer || selEnd - selStart < 0.05) {
+      setStatus('請先選取要刪除的範圍。', 'err');
+      return;
+    }
+    if (selEnd - selStart >= audioBuffer.duration - 0.05) {
+      setStatus('無法刪除整段音檔。', 'err');
+      return;
+    }
+    stopPlayback();
+    const next = cloneBufferWithCut(audioBuffer, selStart, selEnd, true);
+    if (!next) return;
+    historyStack.push(audioBuffer);
+    audioBuffer = next;
+    selStart = 0;
+    selEnd = audioBuffer.duration;
+    resizeCanvas();
+    syncLabels();
+    setControlsEnabled(true);
+    setStatus(`已刪除選取範圍（新長度：${audioBuffer.duration.toFixed(2)} 秒）。`, 'ok');
+  });
+
+  exportBtn.addEventListener('click', async () => {
+    if (!audioBuffer) return;
+    const fmt = formatSelect.value;
+    exportBtn.disabled = true;
+    stopPlayback();
+
+    try {
+      const processed = applyGainAndFadeToBuffer(audioBuffer);
+
+      if (fmt === 'wav') {
+        setStatus('正在產生 WAV 檔案…');
+        const blob = encodeWAV(processed);
+        downloadBlob(blob, `${sourceName}_edited.wav`);
+        setStatus('已匯出 WAV 檔案！（可丟進 GarageBand 轉成 iPhone 鈴聲）', 'ok');
+      } else if (fmt === 'mp3') {
+        setStatus('正在編碼 MP3 檔案…');
+        await new Promise(r => setTimeout(r, 30));
+        const blob = encodeMP3(processed);
+        downloadBlob(blob, `${sourceName}_edited.mp3`);
+        setStatus('已匯出 MP3 檔案！', 'ok');
+      } else if (fmt === 'm4r') {
+        if (processed.duration > 40) {
+          setStatus(`⚠️ 注意：目前音檔長度為 ${processed.duration.toFixed(1)} 秒，超過 iPhone 鈴聲 40 秒上限！建議先裁切後再匯出。`, 'warn');
+          exportBtn.disabled = false;
+          return;
+        }
+        setStatus('正在即時轉碼為 M4R（長度約需實際播放秒數，請勿關閉分頁）…');
+        const blob = await encodeM4RIfSupported(processed);
+        if (blob) {
+          downloadBlob(blob, `${sourceName}_ringtone.m4r`);
+          setStatus('已匯出 M4R（iPhone 鈴聲格式）！', 'ok');
+        } else {
+          const wavBlob = encodeWAV(processed);
+          downloadBlob(wavBlob, `${sourceName}_ringtone.wav`);
+          setStatus('此瀏覽器不支援直接編碼 AAC/M4R，已自動改匯出 WAV 檔（可直接用 GarageBand 轉成鈴聲）。', 'warn');
+        }
+      }
+    } catch (err) {
+      setStatus(`匯出失敗：${err.message || err}`, 'err');
+    } finally {
+      exportBtn.disabled = false;
+    }
+  });
+
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+})();
+</script>
+</body>
+</html>

@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icon.png">
 <title>極簡音檔剪輯器</title>
-<link rel="apple-touch-icon" href="icon.png" />
-<link rel="icon" type="image/png" href="icon.png" />
 <!-- 供 MP3 匯出使用的輕量前端編碼庫 -->
 <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 <style>
@@ -119,6 +119,8 @@
     color: var(--muted);
     font-size: 0.92rem;
     pointer-events: none;
+    text-align: center;
+    padding: 0 12px;
   }
 
   .time-bar {
@@ -232,14 +234,14 @@
 <div class="container">
   <header>
     <h1>極簡音檔剪輯器</h1>
-    <span class="badge">純本地處理・支援 iPhone 鈴聲格式</span>
+    <span class="badge">純本地處理・支援 AIFF 與 iPhone 鈴聲</span>
   </header>
 
   <div class="card">
     <div class="upload-row">
       <label class="file-btn" for="fileInput">選擇音檔</label>
-      <input type="file" id="fileInput" accept="audio/*">
-      <span class="file-info" id="fileInfo">尚未載入音檔（支援 MP3 / WAV / M4A / OGG 等）</span>
+      <input type="file" id="fileInput" accept="audio/*,.aiff,.aif,.wav,.mp3,.m4a,.ogg">
+      <span class="file-info" id="fileInfo">尚未載入音檔（支援 AIFF / WAV / MP3 / M4A / OGG）</span>
     </div>
   </div>
 
@@ -297,6 +299,7 @@
       <label for="formatSelect" style="font-size:0.88rem; color:var(--muted);">匯出格式：</label>
       <select id="formatSelect" disabled>
         <option value="wav">WAV（無損・GarageBand 轉鈴聲最穩）</option>
+        <option value="aiff">AIFF（Apple 無損格式・GarageBand 相容）</option>
         <option value="mp3">MP3（體積小・通用）</option>
         <option value="m4r">M4R（iPhone 鈴聲格式，自動檢查 40 秒）</option>
       </select>
@@ -306,9 +309,10 @@
     <div class="status" id="status"></div>
 
     <div class="tip">
-      <strong>iPhone 設定鈴聲小提示：</strong><br>
-      1. <strong>M4R</strong>：iPhone 鈴聲長度需在 <strong>40 秒以內</strong>（建議 30 秒），匯出 M4R 時會優先使用瀏覽器原生 AAC 編碼；若你的瀏覽器不支援直接輸出 AAC，會改用 WAV 並提示你。<br>
-      2. <strong>免電腦直接設鈴聲</strong>：匯出 <strong>WAV</strong> 或 <strong>MP3</strong> 存到「檔案 App」後，用 iPhone 內建的 <strong>GarageBand（庫樂隊）</strong> 匯入，長按專案 → 分享 → <strong>鈴聲</strong> 即可完成！
+      <strong>AIFF 與 iPhone 鈴聲小提示：</strong><br>
+      1. 本頁已內建純前端 <strong>AIFF 解碼／編碼器</strong>（支援常見 8 / 16 / 24 / 32-bit PCM AIFF 與 AIFC sowt），即使 iOS Safari 不原生支援 AIFF 也能正常讀取與匯出。<br>
+      2. <strong>M4R</strong>：iPhone 鈴聲長度需在 <strong>40 秒以內</strong>（建議 30 秒）；若瀏覽器不支援直接輸出 AAC，會自動改匯出無損 <strong>WAV</strong>。<br>
+      3. 匯出 <strong>WAV / AIFF / MP3</strong> 到「檔案 App」後，也可直接丟進 iPhone <strong>GarageBand（庫樂隊）</strong> → 分享 → <strong>鈴聲</strong>。
     </div>
   </div>
 </div>
@@ -394,6 +398,195 @@
     undoBtn.disabled = historyStack.length === 0;
   }
 
+  // ===== 純前端 AIFF / AIFC 解碼器 =====
+  function readAscii(view, offset, length) {
+    let out = '';
+    for (let i = 0; i < length; i++) {
+      out += String.fromCharCode(view.getUint8(offset + i));
+    }
+    return out;
+  }
+
+  function readIEEE80Extended(view, offset) {
+    const expon = ((view.getUint8(offset) & 0x7F) << 8) | view.getUint8(offset + 1);
+    const hiMant = view.getUint32(offset + 2, false);
+    const loMant = view.getUint32(offset + 6, false);
+    if (expon === 0 && hiMant === 0 && loMant === 0) return 0;
+    const sign = (view.getUint8(offset) & 0x80) ? -1 : 1;
+    const exp = expon - 16383;
+    const f = hiMant * Math.pow(2, exp - 31) + loMant * Math.pow(2, exp - 63);
+    return sign * f;
+  }
+
+  function writeIEEE80Extended(view, offset, value) {
+    let v = Math.abs(value);
+    if (v === 0) {
+      for (let i = 0; i < 10; i++) view.setUint8(offset + i, 0);
+      return;
+    }
+    const sign = value < 0 ? 0x80 : 0x00;
+    let exp = Math.floor(Math.log2(v));
+    let mant = v / Math.pow(2, exp); // [1, 2)
+    exp += 16383;
+    view.setUint8(offset, sign | ((exp >> 8) & 0x7F));
+    view.setUint8(offset + 1, exp & 0xFF);
+    const hiMant = Math.floor(mant * Math.pow(2, 31));
+    const loMant = Math.floor((mant * Math.pow(2, 31) - hiMant) * Math.pow(2, 32));
+    view.setUint32(offset + 2, hiMant >>> 0, false);
+    view.setUint32(offset + 6, loMant >>> 0, false);
+  }
+
+  function decodeAIFF(arrayBuffer, targetAudioCtx) {
+    const view = new DataView(arrayBuffer);
+    if (view.byteLength < 12) throw new Error('AIFF 檔案過短');
+    const formId = readAscii(view, 0, 4);
+    const formType = readAscii(view, 8, 4);
+    if (formId !== 'FORM' || (formType !== 'AIFF' && formType !== 'AIFC')) {
+      throw new Error('不是有效的 AIFF / AIFC 檔案');
+    }
+
+    let offset = 12;
+    let numChannels = 0;
+    let numSampleFrames = 0;
+    let sampleSize = 0;
+    let sampleRate = 0;
+    let compressionType = 'NONE';
+    let ssndDataOffset = -1;
+    let ssndDataSize = 0;
+
+    while (offset + 8 <= view.byteLength) {
+      const chunkId = readAscii(view, offset, 4);
+      const chunkSize = view.getUint32(offset + 4, false);
+      const dataStart = offset + 8;
+
+      if (chunkId === 'COMM') {
+        numChannels = view.getUint16(dataStart, false);
+        numSampleFrames = view.getUint32(dataStart + 2, false);
+        sampleSize = view.getUint16(dataStart + 6, false);
+        sampleRate = readIEEE80Extended(view, dataStart + 8);
+        if (formType === 'AIFC' && chunkSize >= 22) {
+          compressionType = readAscii(view, dataStart + 18, 4);
+        }
+      } else if (chunkId === 'SSND') {
+        const innerOffset = view.getUint32(dataStart, false);
+        ssndDataOffset = dataStart + 8 + innerOffset;
+        ssndDataSize = Math.max(0, chunkSize - 8 - innerOffset);
+      }
+
+      offset = dataStart + chunkSize + (chunkSize % 2);
+    }
+
+    if (!numChannels || !sampleRate || !sampleSize || ssndDataOffset < 0) {
+      throw new Error('AIFF 缺少必要音訊資訊 (COMM / SSND)');
+    }
+
+    const supported = ['NONE', 'sowt', 'fl32', 'FL32'];
+    if (!supported.includes(compressionType)) {
+      throw new Error(`不支援的 AIFC 壓縮格式：${compressionType}`);
+    }
+
+    const bytesPerSample = Math.ceil(sampleSize / 8);
+    const frameBytes = bytesPerSample * numChannels;
+    const availableFrames = Math.floor(Math.min(ssndDataSize, view.byteLength - ssndDataOffset) / frameBytes);
+    const frames = Math.min(numSampleFrames || availableFrames, availableFrames);
+    if (frames <= 0) throw new Error('AIFF 內無有效音訊取樣');
+
+    const buffer = targetAudioCtx.createBuffer(numChannels, frames, Math.round(sampleRate));
+    const channels = [];
+    for (let c = 0; c < numChannels; c++) channels.push(buffer.getChannelData(c));
+
+    const littleEndian = compressionType === 'sowt';
+    const isFloat32 = compressionType === 'fl32' || compressionType === 'FL32';
+    let pos = ssndDataOffset;
+
+    for (let i = 0; i < frames; i++) {
+      for (let c = 0; c < numChannels; c++) {
+        let sample = 0;
+        if (isFloat32 && bytesPerSample === 4) {
+          sample = view.getFloat32(pos, false);
+        } else if (bytesPerSample === 1) {
+          sample = view.getInt8(pos) / 128;
+        } else if (bytesPerSample === 2) {
+          sample = view.getInt16(pos, littleEndian) / 32768;
+        } else if (bytesPerSample === 3) {
+          let b0 = view.getUint8(pos);
+          let b1 = view.getUint8(pos + 1);
+          let b2 = view.getUint8(pos + 2);
+          let val = littleEndian
+            ? (b0 | (b1 << 8) | (b2 << 16))
+            : ((b0 << 16) | (b1 << 8) | b2);
+          if (val & 0x800000) val -= 0x1000000;
+          sample = val / 8388608;
+        } else if (bytesPerSample === 4) {
+          sample = view.getInt32(pos, littleEndian) / 2147483648;
+        }
+        channels[c][i] = Math.max(-1, Math.min(1, sample));
+        pos += bytesPerSample;
+      }
+    }
+    return buffer;
+  }
+
+  function encodeAIFF(buffer) {
+    const numChannels = buffer.numberOfChannels;
+    const sampleRate = buffer.sampleRate;
+    const numFrames = buffer.length;
+    const bitDepth = 16;
+    const bytesPerSample = bitDepth / 8;
+    const ssndAudioBytes = numFrames * numChannels * bytesPerSample;
+    const ssndChunkSize = 8 + ssndAudioBytes; // offset(4) + blockSize(4) + data
+    const pad = ssndChunkSize % 2;
+    const commChunkSize = 18;
+    const totalFormSize = 4 + (8 + commChunkSize) + (8 + ssndChunkSize + pad);
+    const ab = new ArrayBuffer(8 + totalFormSize);
+    const view = new DataView(ab);
+
+    const writeStr = (off, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+    };
+
+    // FORM header
+    writeStr(0, 'FORM');
+    view.setUint32(4, totalFormSize, false);
+    writeStr(8, 'AIFF');
+
+    // COMM chunk
+    writeStr(12, 'COMM');
+    view.setUint32(16, commChunkSize, false);
+    view.setUint16(20, numChannels, false);
+    view.setUint32(22, numFrames, false);
+    view.setUint16(26, bitDepth, false);
+    writeIEEE80Extended(view, 28, sampleRate);
+
+    // SSND chunk
+    writeStr(38, 'SSND');
+    view.setUint32(42, ssndChunkSize, false);
+    view.setUint32(46, 0, false); // offset
+    view.setUint32(50, 0, false); // blockSize
+
+    const chs = [];
+    for (let c = 0; c < numChannels; c++) chs.push(buffer.getChannelData(c));
+
+    let off = 54;
+    for (let i = 0; i < numFrames; i++) {
+      for (let c = 0; c < numChannels; c++) {
+        let s = Math.max(-1, Math.min(1, chs[c][i]));
+        view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, false); // AIFF 為 big-endian
+        off += 2;
+      }
+    }
+    return new Blob([ab], { type: 'audio/aiff' });
+  }
+
+  function isAIFFHeader(arrayBuffer) {
+    if (arrayBuffer.byteLength < 12) return false;
+    const view = new DataView(arrayBuffer);
+    const form = readAscii(view, 0, 4);
+    const type = readAscii(view, 8, 4);
+    return form === 'FORM' && (type === 'AIFF' || type === 'AIFC');
+  }
+
+  // ===== 波形與播放控制 =====
   function computePeaks(buffer, width) {
     const numSamples = Math.max(1, Math.floor(width));
     const step = Math.ceil(buffer.length / numSamples);
@@ -628,7 +821,7 @@
 
   function encodeMP3(buffer) {
     if (typeof lamejs === 'undefined') {
-      throw new Error('找不到 lamejs（請確認網路連線，或改選 WAV 匯出）');
+      throw new Error('找不到 lamejs（請確認網路連線，或改選 WAV / AIFF 匯出）');
     }
     const ch = buffer.numberOfChannels >= 2 ? 2 : 1;
     const sr = buffer.sampleRate;
@@ -706,7 +899,7 @@
     URL.revokeObjectURL(url);
   }
 
-  // 事件綁定
+  // ===== 載入音檔（優先支援 AIFF 自訂解碼） =====
   fileInput.addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -715,7 +908,13 @@
     setStatus('正在解碼音檔，請稍候…');
     try {
       const arrayBuf = await file.arrayBuffer();
-      audioBuffer = await audioCtx.decodeAudioData(arrayBuf);
+      const isAiffExt = /\.(aiff?|aifc)$/i.test(file.name);
+      if (isAiffExt || isAIFFHeader(arrayBuf)) {
+        audioBuffer = decodeAIFF(arrayBuf, audioCtx);
+      } else {
+        audioBuffer = await audioCtx.decodeAudioData(arrayBuf.slice(0));
+      }
+
       sourceName = file.name.replace(/\.[^.]+$/, '') || 'audio';
       historyStack = [];
       selStart = 0;
@@ -727,7 +926,8 @@
       syncLabels();
       setStatus('音檔載入完成！可直接拖曳波形選取區間。', 'ok');
     } catch (err) {
-      setStatus('解碼失敗，請確認檔案格式是否為瀏覽器支援的音檔。', 'err');
+      setStatus(`解碼失敗：${err.message || '請確認檔案格式是否受支援'}`, 'err');
+      console.error(err);
     }
   });
 
@@ -876,6 +1076,11 @@
         const blob = encodeWAV(processed);
         downloadBlob(blob, `${sourceName}_edited.wav`);
         setStatus('已匯出 WAV 檔案！（可丟進 GarageBand 轉成 iPhone 鈴聲）', 'ok');
+      } else if (fmt === 'aiff') {
+        setStatus('正在產生 AIFF 檔案…');
+        const blob = encodeAIFF(processed);
+        downloadBlob(blob, `${sourceName}_edited.aiff`);
+        setStatus('已匯出 AIFF 檔案！', 'ok');
       } else if (fmt === 'mp3') {
         setStatus('正在編碼 MP3 檔案…');
         await new Promise(r => setTimeout(r, 30));

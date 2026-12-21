@@ -480,7 +480,7 @@
       throw new Error('AIFF 缺少必要音訊資訊 (COMM / SSND)');
     }
 
-    const supported = ['NONE', 'sowt', 'fl32', 'FL32'];
+    const supported = ['NONE', 'twos', 'sowt', 'fl32', 'FL32'];
     if (!supported.includes(compressionType)) {
       throw new Error(`不支援的 AIFC 壓縮格式：${compressionType}`);
     }
